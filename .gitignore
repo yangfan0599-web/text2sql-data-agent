@@ -1,0 +1,17 @@
+# 密钥，绝不能进 Git
+.env
+
+# 虚拟环境
+venv/
+.venv/
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 本地数据库（可重建）
+*.db
+*.sqlite
+
+# 本地工作区（不属于仓库内容）
+.superpowers/
