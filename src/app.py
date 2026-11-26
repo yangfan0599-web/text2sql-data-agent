@@ -30,9 +30,16 @@ def create_app(agent, store: SessionStore, replay_mode: bool = False, web_dir: P
             raise HTTPException(status_code=400, detail="message 不能为空")
 
         history = store.get(session_id)
-        result = agent.run(history, message)
-
+        # 先落用户消息：即使模型调用失败，页面上的历史与下一轮上下文也一致
         store.append(session_id, {"role": "user", "content": message})
+        try:
+            result = agent.run(history, message)
+        except Exception as exc:
+            store.append(session_id, {"role": "assistant", "content": "（本次请求失败）"})
+            raise HTTPException(
+                status_code=502, detail=f"{type(exc).__name__}: {exc}"
+            ) from exc
+
         store.append(session_id, {"role": "assistant", "content": result.get("answer", "")})
 
         return {

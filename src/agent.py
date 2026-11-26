@@ -45,7 +45,7 @@ SUBMIT_TOOL = {
                     "description": "支撑结论的 SQL，必须与实际执行过的某条完全一致",
                 },
             },
-            "required": ["answer"],
+            "required": ["answer", "supporting_sql"],
         },
     },
 }
@@ -72,12 +72,13 @@ class AgentLoop:
             calls = response.get("tool_calls") or []
 
             if not calls:
+                # 没有 submit_answer 就等于没有声明支撑数据：不把上一条查询结果顶上来
                 return {
                     "answer": (response.get("content") or "").strip(),
                     "trace": trace,
-                    "sql": sql,
-                    "rows": rows,
-                    "columns": columns,
+                    "sql": None,
+                    "rows": None,
+                    "columns": None,
                     "queries": queries,
                     "rounds": round_no,
                 }
@@ -164,19 +165,17 @@ def _normalize_sql(sql: str) -> str:
 def _resolve_supporting_sql(supporting, queries: list[dict]):
     """按模型声明的 supporting_sql 找到对应结果。
 
-    声明了却没执行过的 SQL，不返回任何数据 —— 不能拿别的查询结果顶替。
+    没声明、或声明了但没执行过，一律不返回数据 ——
+    模型省略一个字段就能拿到上一条查询结果，正是要避免的"看似可追溯"。
     """
-    if not queries:
-        return None, None, None
-    if supporting:
-        target = _normalize_sql(supporting)
-        for query in queries:
-            if _normalize_sql(query["sql"]) == target:
-                return query["sql"], query["rows"], query["columns"]
+    if not queries or not supporting:
         return None, None, None
 
-    last = queries[-1]
-    return last["sql"], last["rows"], last["columns"]
+    target = _normalize_sql(supporting)
+    for query in reversed(queries):  # 同一条 SQL 执行过多次时，取最近一次
+        if _normalize_sql(query["sql"]) == target:
+            return query["sql"], query["rows"], query["columns"]
+    return None, None, None
 
 
 def _parse_arguments(raw) -> dict:

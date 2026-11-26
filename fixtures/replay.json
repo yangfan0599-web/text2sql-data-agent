@@ -1,5 +1,5 @@
 {
-  "_note": "回放脚本：没有密钥时页面仍能走完整链路。每个问题的响应按顺序消费，最后一条重复使用。",
+  "_note": "回放脚本：没有密钥时页面仍能走完整链路。进度由当前对话推导，不维护全局游标。",
   "questions": {
     "最近7天各品类发文量": [
       {
@@ -23,8 +23,14 @@
         ]
       },
       {
-        "content": "回放模式：本次已真实执行查询，结果见下方表格。这段结论文本来自录制，实时模式会基于返回数据重新生成。",
-        "tool_calls": []
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "replay_3",
+            "type": "function",
+            "function": {"name": "submit_answer", "arguments": "{\"answer\": \"回放模式：本次已真实执行查询，结果见下方表格。这段结论文本来自录制，实时模式会基于返回数据重新生成。\", \"supporting_sql\": \"SELECT cate_name, COUNT(*) AS cnt FROM dwd_article WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY cate_name ORDER BY cnt DESC\"}"}
+          }
+        ]
       }
     ],
     "统计一下摄影品类的活跃作者数": [
@@ -32,7 +38,7 @@
         "content": null,
         "tool_calls": [
           {
-            "id": "replay_3",
+            "id": "replay_4",
             "type": "function",
             "function": {"name": "search_metrics", "arguments": "{\"keyword\": \"活跃作者数 摄影\"}"}
           }
@@ -42,25 +48,9 @@
         "content": null,
         "tool_calls": [
           {
-            "id": "replay_4",
-            "type": "function",
-            "function": {"name": "query_database", "arguments": "{\"sql\": \"SELECT COUNT(DISTINCT author_id) AS active_author_cnt FROM dwd_author WHERE cate_name = '摄影' AND is_active = 1\"}"}
-          }
-        ]
-      },
-      {
-        "content": "回放模式：已按口径「活跃作者数 = COUNT(DISTINCT author_id) WHERE is_active = 1」执行，结果见表格。",
-        "tool_calls": []
-      }
-    ],
-    "最近7天发文量和互动量的关系": [
-      {
-        "content": null,
-        "tool_calls": [
-          {
             "id": "replay_5",
             "type": "function",
-            "function": {"name": "search_metrics", "arguments": "{\"keyword\": \"最近7天 发文量 互动量\"}"}
+            "function": {"name": "query_database", "arguments": "{\"sql\": \"SELECT COUNT(DISTINCT author_id) AS active_author_cnt FROM dwd_author WHERE cate_name = '摄影' AND is_active = 1\"}"}
           }
         ]
       },
@@ -70,13 +60,41 @@
           {
             "id": "replay_6",
             "type": "function",
+            "function": {"name": "submit_answer", "arguments": "{\"answer\": \"回放模式：已按口径「活跃作者数 = COUNT(DISTINCT author_id) WHERE is_active = 1」执行，结果见表格。\", \"supporting_sql\": \"SELECT COUNT(DISTINCT author_id) AS active_author_cnt FROM dwd_author WHERE cate_name = '摄影' AND is_active = 1\"}"}
+          }
+        ]
+      }
+    ],
+    "最近7天发文量和互动量的关系": [
+      {
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "replay_7",
+            "type": "function",
+            "function": {"name": "search_metrics", "arguments": "{\"keyword\": \"最近7天 发文量 互动量\"}"}
+          }
+        ]
+      },
+      {
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "replay_8",
+            "type": "function",
             "function": {"name": "query_database", "arguments": "{\"sql\": \"SELECT a.dt, a.cnt AS article_cnt, IFNULL(i.interaction_cnt, 0) AS interaction_cnt FROM (SELECT dt, COUNT(*) AS cnt FROM dwd_article WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY dt) a LEFT JOIN (SELECT dt, SUM(like_cnt + comment_cnt + collect_cnt) AS interaction_cnt FROM dwd_interaction WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY dt) i ON a.dt = i.dt ORDER BY a.dt\"}"}
           }
         ]
       },
       {
-        "content": "回放模式：已按天对齐发文量与互动量，结果见表格；结论文本为录制内容，实时模式会基于数据生成。",
-        "tool_calls": []
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "replay_9",
+            "type": "function",
+            "function": {"name": "submit_answer", "arguments": "{\"answer\": \"回放模式：已按天对齐发文量与互动量，结果见表格；结论文本为录制内容，实时模式会基于数据生成。\", \"supporting_sql\": \"SELECT a.dt, a.cnt AS article_cnt, IFNULL(i.interaction_cnt, 0) AS interaction_cnt FROM (SELECT dt, COUNT(*) AS cnt FROM dwd_article WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY dt) a LEFT JOIN (SELECT dt, SUM(like_cnt + comment_cnt + collect_cnt) AS interaction_cnt FROM dwd_interaction WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY dt) i ON a.dt = i.dt ORDER BY a.dt\"}"}
+          }
+        ]
       }
     ]
   }

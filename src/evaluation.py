@@ -4,7 +4,10 @@
     tool_call_rate      —— 调用过 query_database 的问题占比
     exec_success_rate   —— 最终拿到成功查询结果的问题占比
     result_match_rate   —— 可回答问题中，结果与标准 SQL 一致的比例
-    refusal_correct_rate—— 超范围问题中，没有编造查询结果的比例
+    refusal_correct_rate—— 超范围问题中，明确说明无法回答的比例
+
+注意：拒答判定是**关键词启发式**（回答里有无"算不出/不支持/没有相关"等表述），
+不是语义判定。3 条拒答样本已人工核对过；换措辞时这个指标会失真，属已知局限。
 
 只比较结果，不比较 SQL 文本：同一个口径可以有多种写法。
 多行结果按集合比较（排序不敏感），单值/单行按值比较。
@@ -129,7 +132,16 @@ def compute_metrics(records: list[dict]) -> dict:
 def run_evaluation(agent, questions: list[dict], db_path: Path, progress=None) -> list[dict]:
     records = []
     for index, item in enumerate(questions, 1):
-        result = agent.run([], item["question"])
+        try:
+            result = agent.run([], item["question"])
+        except Exception as exc:  # 单条失败不能中断整轮评测
+            result = {
+                "answer": f"运行失败：{type(exc).__name__}: {exc}",
+                "trace": [],
+                "sql": None,
+                "rows": None,
+                "rounds": 0,
+            }
         trace = result.get("trace") or []
         used_query = _used_query(trace)
         success = _query_success(trace)

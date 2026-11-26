@@ -215,7 +215,13 @@ function addAssistant(payload) {
 
   const meta = document.createElement('div');
   meta.className = 'meta';
-  meta.textContent = payload.rounds ? `完成于第 ${payload.rounds} 轮` : '';
+  if (payload.rounds) {
+    meta.textContent = `完成于第 ${payload.rounds} 轮`;
+  }
+  if (!payload.sql && payload.rounds && payload.rounds > 1) {
+    meta.textContent += '　·　本次回答没有绑定查询结果，数字请以查询记录为准';
+    meta.classList.add('error');
+  }
   if (meta.textContent) el.appendChild(meta);
 
   messagesEl.appendChild(el);

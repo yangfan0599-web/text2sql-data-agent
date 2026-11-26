@@ -16,6 +16,8 @@ from sql_runner import clean_sql, execute_sql
 MAX_ROWS = 200
 DEFAULT_TOP_K = 3
 
+_CONSTRAINT_PREFIXES = ("PRIMARY", "CONSTRAINT", "CHECK", "UNIQUE", "FOREIGN", "KEY")
+
 _CREATE_TABLE_RE = re.compile(
     r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`\"\[]?(\w+)[`\"\]]?\s*\((.*?)\)\s*;",
     re.IGNORECASE | re.DOTALL,
@@ -35,6 +37,8 @@ def parse_schema(schema_path: Path) -> dict[str, list[dict]]:
                 line, comment = (part.strip() for part in line.split("--", 1))
             if not line:
                 continue
+            if line.split()[0].upper() in _CONSTRAINT_PREFIXES:
+                continue  # 表级约束不是列
             parts = line.split()
             columns.append(
                 {
@@ -78,6 +82,38 @@ def _strip_literals_and_comments(sql: str) -> str:
             out.append(ch)
             i += 1
     return "".join(out)
+
+
+def _strip_trailing_comment(sql: str) -> str:
+    """去掉语句末尾的行注释/块注释，否则追加的 LIMIT 会落在注释里。"""
+    i, n = 0, len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch in ("'", '"'):
+            quote, i = ch, i + 1
+            while i < n:
+                if sql[i] == quote:
+                    if i + 1 < n and sql[i + 1] == quote:
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+        elif sql.startswith("--", i):
+            end = sql.find("\n", i)
+            if end == -1:
+                return sql[:i].rstrip()
+            i = end
+        elif sql.startswith("/*", i):
+            end = sql.find("*/", i + 2)
+            if end == -1:
+                return sql[:i].rstrip()
+            i = end + 2
+            if i >= n:
+                return sql[: sql.rfind("/*")].rstrip()
+        else:
+            i += 1
+    return sql
 
 
 @dataclass
@@ -188,7 +224,8 @@ class Toolbox:
             return {"ok": False, "error": f"只允许 SELECT / WITH，实际是 {first}"}
 
         if not re.search(r"\bLIMIT\b", _strip_literals_and_comments(sql), re.IGNORECASE):
-            sql = f"{sql} LIMIT {MAX_ROWS}"
+            # 先剥掉末尾注释，避免追加的 LIMIT 落进注释里
+            sql = f"{_strip_trailing_comment(sql)} LIMIT {MAX_ROWS}"
 
         result = execute_sql(
             sql,
@@ -199,7 +236,9 @@ class Toolbox:
         result["sql"] = sql
         error_text = str(result.get("error", ""))
         if not result["ok"] and (
-            "not authorized" in error_text or "no such table" in error_text
+            "not authorized" in error_text
+            or "prohibited" in error_text
+            or "no such table" in error_text
         ):
             # 无论是越权还是压根不存在，都把可用表回给模型，让它自己改写法
             result["error"] = (

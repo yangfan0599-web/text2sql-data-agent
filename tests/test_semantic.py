@@ -53,6 +53,12 @@ class SearchTest(unittest.TestCase):
         self.assertIn("互动量", names)
         self.assertIn("品类", names)
 
+    def test_top_k_zero_returns_empty(self):
+        self.assertEqual(self.layer.search("发文量", top_k=0), [])
+
+    def test_negative_top_k_does_not_slice_from_end(self):
+        self.assertEqual(self.layer.search("发文量", top_k=-1), [])
+
     def test_unrelated_keyword_returns_nothing(self):
         self.assertEqual(self.layer.search("天气怎么样"), [])
 

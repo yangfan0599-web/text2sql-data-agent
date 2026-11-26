@@ -34,6 +34,9 @@ class SemanticLayer:
         text = str(keyword).strip()
         if not text:
             return []
+        top_k = max(0, int(top_k))
+        if top_k == 0:
+            return []
         tokens = [t for t in text.replace("，", " ").replace(",", " ").split() if t]
 
         scored = []

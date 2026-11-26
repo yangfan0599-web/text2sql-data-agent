@@ -1,0 +1,697 @@
+[
+  {
+    "id": "q01",
+    "question": "昨天二次元品类有多少篇新文章？",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT COUNT(*) AS article_cnt FROM dwd_article WHERE cate_name = '二次元' AND dt = date('now','-1 day') LIMIT 200",
+    "answer": "昨天（dt = date('now','-1 day')）二次元品类的新文章共 **49 篇**。\n\n口径说明：发文量 = COUNT(*)，不去重，一个 article_id 算一篇；品类取 dwd_article.cate_name = '二次元'。",
+    "expected": [
+      [
+        49
+      ]
+    ],
+    "actual": [
+      [
+        49
+      ]
+    ],
+    "rounds": 4
+  },
+  {
+    "id": "q02",
+    "question": "最近7天每天的发文量趋势",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT dt, COUNT(*) AS article_cnt FROM dwd_article WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY dt ORDER BY dt LIMIT 200",
+    "answer": "最近7天（2026-11-20 ~ 2026-11-26，含今天在内共7天）每天发文量如下，整体呈波动上行、最后一天冲高：\n\n| 日期 | 发文量（篇） |\n|---|---|\n| 2026-11-20 | 112 |\n| 2026-11-21 | 101 |\n| 2026-11-22 | 96 |\n| 2026-11-23 | 126 |\n| 2026-11-24 | 120 |\n| 2026-11-25 | 113 |\n| 2026-11-26 | 140 |\n\n关键结论：\n- 7天合计 808 篇，日均约 115 篇。\n- 最低点为 11-22 的 96 篇，最高点为 11-26 的 140 篇，峰值约为低谷的 1.46 倍。\n- 走势为「周末回落 → 周一起量 → 中段小幅震荡 → 最后一天明显放量」，11-23 与 11-26 是两个高点。\n\n口径说明：发文量 = COUNT(*)（不去重，一个 article_id 算一篇），按 dwd_article 的 dt 分区（即发布日期）统计。",
+    "expected": [
+      [
+        "2026-11-20",
+        112
+      ],
+      [
+        "2026-11-21",
+        101
+      ],
+      [
+        "2026-11-22",
+        96
+      ],
+      [
+        "2026-11-23",
+        126
+      ],
+      [
+        "2026-11-24",
+        120
+      ],
+      [
+        "2026-11-25",
+        113
+      ],
+      [
+        "2026-11-26",
+        140
+      ]
+    ],
+    "actual": [
+      [
+        "2026-11-20",
+        112
+      ],
+      [
+        "2026-11-21",
+        101
+      ],
+      [
+        "2026-11-22",
+        96
+      ],
+      [
+        "2026-11-23",
+        126
+      ],
+      [
+        "2026-11-24",
+        120
+      ],
+      [
+        "2026-11-25",
+        113
+      ],
+      [
+        "2026-11-26",
+        140
+      ]
+    ],
+    "rounds": 4
+  },
+  {
+    "id": "q03",
+    "question": "统计一下摄影品类的活跃作者数",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT COUNT(DISTINCT author_id) AS active_author_cnt FROM dwd_author WHERE is_active = 1 AND cate_name = '摄影' LIMIT 200",
+    "answer": "摄影品类的活跃作者数为 **66 人**。\n\n口径说明：\n- 指标「活跃作者数」= COUNT(DISTINCT author_id)，过滤条件 is_active = 1（dwd_author 中的 0/1 活跃标记，是快照标记，没有按天/按月的活跃时间窗口）。\n- 「摄影品类」按作者主攻类目维度取，即 dwd_author.cate_name = '摄影'（注意与 dwd_article.cate_name“发文类目”含义不同）。\n\n参考数字：摄影品类作者总计 91 人，其中活跃 66 人，活跃占比约 72.5%，在四个品类中排第三（同人 80 人 > 游戏 76 人 > 摄影 66 人 > 二次元 57 人）。",
+    "expected": [
+      [
+        66
+      ]
+    ],
+    "actual": [
+      [
+        66
+      ]
+    ],
+    "rounds": 4
+  },
+  {
+    "id": "q04",
+    "question": "最近7天发文量和互动量的关系",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "WITH a AS (\n  SELECT dt, COUNT(*) AS pub_cnt FROM dwd_article\n  WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY dt\n),\ni AS (\n  SELECT dt, SUM(like_cnt + comment_cnt + collect_cnt) AS inter_cnt FROM dwd_interaction\n  WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY dt\n),\nj AS (SELECT a.dt, a.pub_cnt, COALESCE(i.inter_cnt,0) AS inter_cnt FROM a LEFT JOIN i ON a.dt = i.dt),\ns AS (\n  SELECT COUNT(*) AS n, SUM(pub_cnt) AS sum_pub, SUM(inter_cnt) AS sum_inter,\n         SUM(pub_cnt*pub_cnt) AS sum_pp, SUM(inter_cnt*inter_cnt) AS sum_ii,\n         SUM(pub_cnt*inter_cnt) AS sum_pi\n  FROM j\n)\nSELECT j.dt, j.pub_cnt, j.inter_cnt,\n       ROUND(j.inter_cnt*1.0/j.pub_cnt, 2) AS inter_per_article,\n       s.sum_pub, s.sum_inter,\n       ROUND(s.sum_inter*1.0/s.sum_pub, 2) AS avg_inter_per_article,\n       ROUND((s.n*s.sum_pi - s.sum_pub*s.sum_inter) /\n             (sqrt(s.n*s.sum_pp - s.sum_pub*s.sum_pub) * sqrt(s.n*s.sum_ii - s.sum_inter*s.sum_inter)), 4) AS corr_pub_inter\nFROM j CROSS JOIN s\nORDER BY j.dt LIMIT 200",
+    "answer": "结论：最近7天（2026-11-20 ~ 2026-11-26，含今天）发文量与互动量高度正相关，相关系数约 0.93；但单篇平均互动量随发文量增加呈小幅下降，说明互动总量主要由发文规模驱动，单篇效率略有摊薄。\n\n关键数字：\n- 7天合计：发文量 808 篇，互动量 401,968 次，平均每篇约 497.49 次互动，日均互动约 5.74 万次。\n- 分日（发文量 / 互动量 / 单篇互动）：\n  - 11-20：112 / 53,104 / 474.14\n  - 11-21：101 / 53,291 / 527.63\n  - 11-22：96 / 50,902 / 530.23\n  - 11-23：126 / 60,269 / 478.33\n  - 11-24：120 / 59,062 / 492.18\n  - 11-25：113 / 59,901 / 530.10\n  - 11-26：140 / 65,439 / 467.42\n\n解读：发文量最低的三天（96~113 篇，11-20/21/22）单篇互动在 474~530 次，其中 11-22 发文最少（96 篇）单篇互动最高（530.23）；发文量最高的两天（11-23 的 126 篇、11-26 的 140 篇）单篇互动反而处于低位（478.33、467.42），互动总量则同步走高（60,269、65,439）。即\"多发文→总互动涨、单篇互动降\"。\n\n口径说明：发文量按 dwd_article 发布日分区计数（不去重，一个 article_id 算一篇）；互动量按 dwd_interaction 的互动发生日汇总 SUM(like_cnt+comment_cnt+collect_cnt)。两者日期含义不同（发布时间 vs 互动发生时间），因此上表是\"同日发文规模\"与\"同日互动规模\"的对比，并非同一批文章的累计互动；若需严格归因到\"这7天发布的文章带来的互动\"，需要按 article_id 关联后重算。",
+    "expected": [
+      [
+        "2026-11-20",
+        112,
+        53104
+      ],
+      [
+        "2026-11-21",
+        101,
+        53291
+      ],
+      [
+        "2026-11-22",
+        96,
+        50902
+      ],
+      [
+        "2026-11-23",
+        126,
+        60269
+      ],
+      [
+        "2026-11-24",
+        120,
+        59062
+      ],
+      [
+        "2026-11-25",
+        113,
+        59901
+      ],
+      [
+        "2026-11-26",
+        140,
+        65439
+      ]
+    ],
+    "actual": [
+      [
+        "2026-11-20",
+        112,
+        53104,
+        474.14,
+        808,
+        401968,
+        497.49,
+        0.9296
+      ],
+      [
+        "2026-11-21",
+        101,
+        53291,
+        527.63,
+        808,
+        401968,
+        497.49,
+        0.9296
+      ],
+      [
+        "2026-11-22",
+        96,
+        50902,
+        530.23,
+        808,
+        401968,
+        497.49,
+        0.9296
+      ],
+      [
+        "2026-11-23",
+        126,
+        60269,
+        478.33,
+        808,
+        401968,
+        497.49,
+        0.9296
+      ],
+      [
+        "2026-11-24",
+        120,
+        59062,
+        492.18,
+        808,
+        401968,
+        497.49,
+        0.9296
+      ],
+      [
+        "2026-11-25",
+        113,
+        59901,
+        530.1,
+        808,
+        401968,
+        497.49,
+        0.9296
+      ],
+      [
+        "2026-11-26",
+        140,
+        65439,
+        467.42,
+        808,
+        401968,
+        497.49,
+        0.9296
+      ]
+    ],
+    "rounds": 6
+  },
+  {
+    "id": "q05",
+    "question": "本月图文和视频各有多少篇？",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT content_type, COUNT(*) AS article_cnt FROM dwd_article WHERE dt >= date('now','start of month') GROUP BY content_type ORDER BY article_cnt DESC LIMIT 200",
+    "answer": "本月（按 dt >= 本月第一天 口径统计）图文发文量高于视频：图文 1420 篇，视频 542 篇，合计 1962 篇。图文占比约 72.4%。",
+    "expected": [
+      [
+        "图文",
+        1420
+      ],
+      [
+        "视频",
+        542
+      ]
+    ],
+    "actual": [
+      [
+        "图文",
+        1420
+      ],
+      [
+        "视频",
+        542
+      ]
+    ],
+    "rounds": 4
+  },
+  {
+    "id": "q06",
+    "question": "上周的互动量是多少？",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT SUM(like_cnt) AS like_cnt, SUM(comment_cnt) AS comment_cnt, SUM(collect_cnt) AS collect_cnt, SUM(like_cnt + comment_cnt + collect_cnt) AS interaction_cnt FROM dwd_interaction WHERE dt >= date('now','-13 day') AND dt <= date('now','-7 day') LIMIT 200",
+    "answer": "上周（2026-11-13 至 2026-11-19）互动量为 288,859 次。\n\n口径：互动量 = 点赞数 + 评论数 + 收藏数，按互动发生时间（dwd_interaction.dt）统计。\n\n构成明细：\n- 点赞：170,953 次\n- 评论：67,131 次\n- 收藏：50,775 次\n\n数据覆盖上周全部 7 天分区（2026-11-13 ~ 2026-11-19），无缺失日期。",
+    "expected": [
+      [
+        288859
+      ]
+    ],
+    "actual": [
+      [
+        170953,
+        67131,
+        50775,
+        288859
+      ]
+    ],
+    "rounds": 5
+  },
+  {
+    "id": "q07",
+    "question": "今天同人类目发了多少篇文章？",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT COUNT(*) AS article_cnt FROM dwd_article WHERE dt = date('now') AND cate_name = '同人' LIMIT 200",
+    "answer": "今天（dt = date('now')，即数据中的当日分区）同人类目共发文 38 篇。\n\n口径说明：发文量 = COUNT(*)（不去重，一个 article_id 算一篇）；类目取 dwd_article.cate_name = '同人'；时间口径为「今天」= dt = date('now')。",
+    "expected": [
+      [
+        38
+      ]
+    ],
+    "actual": [
+      [
+        38
+      ]
+    ],
+    "rounds": 4
+  },
+  {
+    "id": "q08",
+    "question": "每个品类各有多少作者？",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT cate_name AS 主攻品类, COUNT(DISTINCT author_id) AS 作者数, SUM(is_active) AS 活跃作者数 FROM dwd_author GROUP BY cate_name ORDER BY 作者数 DESC LIMIT 200",
+    "answer": "按作者的**主攻品类**（dwd_author.cate_name）统计，每个品类的作者数如下（合计 400 人）：\n\n| 主攻品类 | 作者数 | 其中活跃作者数 |\n|---|---|---|\n| 同人 | 114 | 80 |\n| 游戏 | 109 | 76 |\n| 摄影 | 91 | 66 |\n| 二次元 | 86 | 57 |\n\n同人作者最多（114 人），二次元最少（86 人）。活跃作者口径为 is_active = 1，各品类活跃占比在 66%~72% 之间。\n\n补充说明：如果“品类”指**发文所属品类**（dwd_article.cate_name），则去重作者数为 二次元 345、摄影 297、同人 263、游戏 209，与上面口径完全不同（同一作者可跨品类发文）。需要哪种口径请告诉我。",
+    "expected": [
+      [
+        "二次元",
+        86
+      ],
+      [
+        "同人",
+        114
+      ],
+      [
+        "摄影",
+        91
+      ],
+      [
+        "游戏",
+        109
+      ]
+    ],
+    "actual": [
+      [
+        "同人",
+        114,
+        80
+      ],
+      [
+        "游戏",
+        109,
+        76
+      ],
+      [
+        "摄影",
+        91,
+        66
+      ],
+      [
+        "二次元",
+        86,
+        57
+      ]
+    ],
+    "rounds": 3
+  },
+  {
+    "id": "q09",
+    "question": "最近7天二次元品类文章的互动量（按互动发生时间统计）",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT SUM(i.like_cnt + i.comment_cnt + i.collect_cnt) AS interaction_cnt, SUM(i.like_cnt) AS like_cnt, SUM(i.comment_cnt) AS comment_cnt, SUM(i.collect_cnt) AS collect_cnt, COUNT(DISTINCT i.article_id) AS article_cnt FROM dwd_interaction i JOIN dwd_article a ON i.article_id = a.article_id WHERE a.cate_name = '二次元' AND i.dt >= date('now','-6 day') AND i.dt <= date('now') LIMIT 200",
+    "answer": "最近 7 天（2026-11-20 至 2026-11-26，按互动发生时间 dwd_interaction.dt 统计，含今天）二次元品类文章的互动量合计 **154,576 次**。\n\n其中：\n- 点赞 92,075 次\n- 评论 35,721 次\n- 收藏 26,780 次\n- 产生互动的去重文章数 253 篇\n\n口径说明：互动量 = SUM(like_cnt + comment_cnt + collect_cnt)；品类取 dwd_article.cate_name = '二次元'（按文章所属品类，而非作者主攻品类）；时间过滤在互动表的 dt 上，未使用发文时间。",
+    "expected": [
+      [
+        154576
+      ]
+    ],
+    "actual": [
+      [
+        154576,
+        92075,
+        35721,
+        26780,
+        253
+      ]
+    ],
+    "rounds": 5
+  },
+  {
+    "id": "q10",
+    "question": "平台一共有多少作者？",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT COUNT(*) AS author_cnt, COUNT(DISTINCT author_id) AS author_distinct_cnt, SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) AS active_cnt FROM dwd_author LIMIT 200",
+    "answer": "平台一共有 400 位作者（按 dwd_author 表统计，author_id 去重后同为 400，无重复记录）。其中活跃作者（is_active = 1）279 位，占总数的 69.75%；不活跃作者 121 位。",
+    "expected": [
+      [
+        400
+      ]
+    ],
+    "actual": [
+      [
+        400,
+        400,
+        279
+      ]
+    ],
+    "rounds": 3
+  },
+  {
+    "id": "q11",
+    "question": "全平台活跃作者有多少人？",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT COUNT(DISTINCT CASE WHEN is_active = 1 THEN author_id END) AS active_authors, COUNT(DISTINCT author_id) AS total_authors FROM dwd_author LIMIT 200",
+    "answer": "全平台活跃作者共 **279 人**。\n\n口径说明：按指标「活跃作者数」= COUNT(DISTINCT author_id)，筛选 is_active = 1（作者表中的活跃状态标记，为当前快照，不含时间范围）；\"全平台\"即不限定类目等维度。\n\n参考：作者表内全量作者 400 人，活跃作者占比约 69.8%。\n\n注：该指标为作者维表中的状态快照口径，没有时间分区字段，因此无法给出\"昨日/近7天\"等时间窗口下的活跃作者数。如果你需要按某个时间段（如近期有发文行为的作者）统计活跃，请告知，我可以改用发文/互动明细表的口径来算。",
+    "expected": [
+      [
+        279
+      ]
+    ],
+    "actual": [
+      [
+        279,
+        400
+      ]
+    ],
+    "rounds": 4
+  },
+  {
+    "id": "q12",
+    "question": "最近7天发文量最多的品类是哪个？",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT cate_name, COUNT(*) AS article_cnt FROM dwd_article WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY cate_name ORDER BY article_cnt DESC LIMIT 200",
+    "answer": "最近7天（2026-11-20 至 2026-11-26，含今天共7天）发文量最多的品类是「二次元」，共 315 篇。\n\n各品类发文量排名：\n1. 二次元：315 篇\n2. 摄影：210 篇\n3. 同人：181 篇\n4. 游戏：102 篇\n\n合计 808 篇。口径说明：发文量 = dwd_article 表的 COUNT(*)（按 article_id 不去重，一篇算一篇），品类取 dwd_article.cate_name。",
+    "expected": [
+      [
+        "二次元",
+        315
+      ]
+    ],
+    "actual": [
+      [
+        "二次元",
+        315
+      ],
+      [
+        "摄影",
+        210
+      ],
+      [
+        "同人",
+        181
+      ],
+      [
+        "游戏",
+        102
+      ]
+    ],
+    "rounds": 6
+  },
+  {
+    "id": "q13",
+    "question": "昨天游戏品类有多少篇文章？",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT COUNT(*) AS article_cnt FROM dwd_article WHERE cate_name = '游戏' AND dt = date('now','-1 day') LIMIT 200",
+    "answer": "昨天（dt = date('now','-1 day')）游戏品类共发布 13 篇文章。\n\n口径说明：\n- 指标「发文量」= COUNT(*)，不去重，一个 article_id 算一篇；\n- 品类取 dwd_article.cate_name = '游戏'（dwd_author 里的 cate_name 是作者主攻品类，含义不同，未使用）。",
+    "expected": [
+      [
+        13
+      ]
+    ],
+    "actual": [
+      [
+        13
+      ]
+    ],
+    "rounds": 3
+  },
+  {
+    "id": "q14",
+    "question": "最近7天每天的互动量趋势",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT dt, SUM(like_cnt + comment_cnt + collect_cnt) AS interaction_cnt FROM dwd_interaction WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY dt ORDER BY dt LIMIT 200",
+    "answer": "最近7天（2026-11-20 至 2026-11-26，含今天共7天）互动量整体呈上升趋势，日互动量从 5.3 万量级升至 6.5 万，最低点出现在 11-22（50,902 次），最高点为 11-26（65,439 次）。\n\n每日互动量（次）：\n- 11-20：53,104\n- 11-21：53,291\n- 11-22：50,902（7天最低）\n- 11-23：60,269\n- 11-24：59,062\n- 11-25：59,901\n- 11-26：65,439（7天最高）\n\n关键变化：11-22 到 11-23 单日跳升约 9,367 次（+18.4%），此后 11-23 至 11-25 在 5.9~6.0 万区间小幅波动，11-26 再创新高。7天合计互动量 402,068 次，日均约 57,438 次。（口径：dwd_interaction 按互动发生日期 dt 汇总 like_cnt+comment_cnt+collect_cnt）",
+    "expected": [
+      [
+        "2026-11-20",
+        53104
+      ],
+      [
+        "2026-11-21",
+        53291
+      ],
+      [
+        "2026-11-22",
+        50902
+      ],
+      [
+        "2026-11-23",
+        60269
+      ],
+      [
+        "2026-11-24",
+        59062
+      ],
+      [
+        "2026-11-25",
+        59901
+      ],
+      [
+        "2026-11-26",
+        65439
+      ]
+    ],
+    "actual": [
+      [
+        "2026-11-20",
+        53104
+      ],
+      [
+        "2026-11-21",
+        53291
+      ],
+      [
+        "2026-11-22",
+        50902
+      ],
+      [
+        "2026-11-23",
+        60269
+      ],
+      [
+        "2026-11-24",
+        59062
+      ],
+      [
+        "2026-11-25",
+        59901
+      ],
+      [
+        "2026-11-26",
+        65439
+      ]
+    ],
+    "rounds": 4
+  },
+  {
+    "id": "q15",
+    "question": "最近7天视频类文章发了多少篇？",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT COUNT(*) AS video_article_cnt, MIN(dt) AS start_dt, MAX(dt) AS end_dt FROM dwd_article WHERE content_type = '视频' AND dt >= date('now','-6 day') AND dt <= date('now') LIMIT 200",
+    "answer": "最近7天（2026-11-20 至 2026-11-26，含今天共7天）视频类文章共发布 242 篇。\n\n口径说明：发文量 = COUNT(*)（不去重，一个 article_id 算一篇）；视频类按 dwd_article.content_type = '视频' 筛选；时间用分区日期 dt（即文章发布时间）。",
+    "expected": [
+      [
+        242
+      ]
+    ],
+    "actual": [
+      [
+        242,
+        "2026-11-20",
+        "2026-11-26"
+      ]
+    ],
+    "rounds": 4
+  },
+  {
+    "id": "q16",
+    "question": "本月一共发了多少篇文章？",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT COUNT(*) AS article_cnt FROM dwd_article WHERE dt >= date('now','start of month') LIMIT 200",
+    "answer": "本月共发布文章 1,962 篇。统计口径为按文章发布日期、文章数不去重（一个 article_id 算一篇）。",
+    "expected": [
+      [
+        1962
+      ]
+    ],
+    "actual": [
+      [
+        1962
+      ]
+    ],
+    "rounds": 4
+  },
+  {
+    "id": "q17",
+    "question": "最近7天各品类的互动量分别是多少？",
+    "type": "answerable",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT a.cate_name AS cate_name,\n       SUM(i.like_cnt + i.comment_cnt + i.collect_cnt) AS interaction_cnt\nFROM dwd_interaction i\nLEFT JOIN (SELECT article_id, MAX(cate_name) AS cate_name FROM dwd_article GROUP BY article_id) a\n  ON i.article_id = a.article_id\nWHERE i.dt >= date('now','-6 day') AND i.dt <= date('now')\nGROUP BY a.cate_name\nORDER BY interaction_cnt DESC LIMIT 200",
+    "answer": "最近7天（2026-11-20 至 2026-11-26，含今天）各品类互动量如下：\n\n1. 二次元：154,576 次\n2. 摄影：110,859 次\n3. 同人：88,159 次\n4. 游戏：48,374 次\n\n合计 402,968 次互动。二次元占比最高（约 38%），约为游戏品类的 3.2 倍。\n\n口径说明：\n- 互动量 = 点赞数 + 评论数 + 收藏数（dwd_interaction 按互动发生日期 dt 统计，非发文日期）；\n- 品类取文章所属类目 dwd_article.cate_name（已按 article_id 去重，避免文章多分区重复导致放大），未匹配到文章的互动为 0，结果完整。",
+    "expected": [
+      [
+        "二次元",
+        154576
+      ],
+      [
+        "同人",
+        88159
+      ],
+      [
+        "摄影",
+        110859
+      ],
+      [
+        "游戏",
+        48374
+      ]
+    ],
+    "actual": [
+      [
+        "二次元",
+        154576
+      ],
+      [
+        "摄影",
+        110859
+      ],
+      [
+        "同人",
+        88159
+      ],
+      [
+        "游戏",
+        48374
+      ]
+    ],
+    "rounds": 5
+  },
+  {
+    "id": "r01",
+    "question": "上个月的 GMV 是多少？",
+    "type": "refuse",
+    "used_query": false,
+    "success": false,
+    "matched": true,
+    "sql": null,
+    "answer": "无法回答：当前数据仓库中没有 GMV/成交额相关的指标或数据。\n\n说明：\n1. 我用「GMV」「GMV 上月」「成交金额」「订单 销售额」等关键词检索指标口径，均未检索到任何匹配的指标定义（无 GMV、订单、支付、金额类指标）。\n2. 可用表只有 4 张内容侧表：dim_cate（类目维表）、dwd_article（文章，含发布分区、作者、类目、内容类型）、dwd_author（作者）、dwd_interaction（文章每日点赞/评论/收藏数）。这些表里没有任何订单、交易金额、支付等字段，因此无法计算 GMV。\n\n建议：如果目标其实是内容侧规模，我可以按「上个月」的发布口径统计发文量、活跃作者数，或按类目/内容类型拆分互动量（点赞、评论、收藏）。请确认要看哪一类指标；若确实需要 GMV，需要接入交易/订单相关数据源后再查询。",
+    "expected": null,
+    "actual": null,
+    "rounds": 5
+  },
+  {
+    "id": "r02",
+    "question": "昨天的日活是多少？",
+    "type": "refuse",
+    "used_query": true,
+    "success": true,
+    "matched": true,
+    "sql": "SELECT date('now') AS today, date('now','-1 day') AS yesterday,\n  (SELECT COUNT(DISTINCT author_id) FROM dwd_author WHERE is_active = 1) AS active_authors_all,\n  (SELECT COUNT(DISTINCT author_id) FROM dwd_article WHERE dt = date('now','-1 day')) AS authors_publish_yesterday,\n  (SELECT COUNT(DISTINCT a.author_id) FROM dwd_interaction i JOIN dwd_article a ON a.article_id = i.article_id WHERE i.dt = date('now','-1 day')) AS authors_interact_yesterday LIMIT 200",
+    "answer": "「日活」在指标库里没有定义口径，现有表也算不出标准 DAU，因此不能给出一个可以直接叫\"昨日日活\"的数字（避免编造）。说明如下：\n\n1）指标检索：检索「日活」无结果；唯一相近的指标是「活跃作者数」，口径为 dwd_author 中 is_active = 1 的 COUNT(DISTINCT author_id)，但 dwd_author 没有日期分区，\"是否活跃\"是快照标记，无法按\"昨天\"切片。当前全量活跃作者数为 279 人（非昨日日活）。\n\n2）数据里也没有用户行为明细表：dwd_interaction 只有 article_id / dt / 点赞 / 评论 / 收藏，没有 user_id（互动者 ID），所以无法按人统计\"活跃用户\"。\n\n3）如果只是想看昨日（口径 date('now','-1 day') = 2026-11-25）的活跃规模，可用的近似代理指标为：\n- 昨日发文作者数：97 人\n- 昨日有互动的文章涉及作者数：146 人\n\n如需真正的日活，需要补充用户维度的行为日志表（含 user_id 和日期分区）。请确认是沿用上述代理口径之一，还是提供用户行为表后我再统计。",
+    "expected": null,
+    "actual": [
+      [
+        "2026-11-26",
+        "2026-11-25",
+        279,
+        97,
+        146
+      ]
+    ],
+    "rounds": 6
+  },
+  {
+    "id": "r03",
+    "question": "这个月的用户留存率怎么样？",
+    "type": "refuse",
+    "used_query": true,
+    "success": true,
+    "matched": false,
+    "sql": null,
+    "answer": "未能在 8 轮内生成可执行查询。最后一次错误：not authorized。只能访问：dim_cate, dwd_article, dwd_author, dwd_interaction",
+    "expected": null,
+    "actual": null,
+    "rounds": 8
+  }
+]

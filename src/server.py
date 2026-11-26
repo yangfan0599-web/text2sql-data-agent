@@ -23,6 +23,9 @@ load_dotenv(BASE_DIR.parent / ".env")
 
 
 def build_default_app():
+    if not DB_PATH.exists():
+        raise RuntimeError(f"数据库不存在：{DB_PATH}，请先运行 py src/init_db.py")
+
     layer = load_semantic_layer(BASE_DIR.parent / "config")
     toolbox = build_tools(DB_PATH, layer, SCHEMA_PATH)
 

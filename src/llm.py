@@ -21,7 +21,8 @@ class OpenAICompatibleClient:
     """OpenAI 兼容接口（示例配置用 DeepSeek）。"""
 
     def __init__(self, api_key: str, base_url: str | None, model: str):
-        self._client = OpenAI(api_key=api_key, base_url=base_url)
+        # 超时与重试写在客户端上，避免一次网络抖动把整轮对话打断
+        self._client = OpenAI(api_key=api_key, base_url=base_url, timeout=60, max_retries=1)
         self.model = model
 
     @classmethod

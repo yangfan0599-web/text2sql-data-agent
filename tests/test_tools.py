@@ -23,6 +23,9 @@ CONFIG = ROOT / "config"
 def build_db(path: Path) -> None:
     conn = sqlite3.connect(path)
     conn.executescript(SCHEMA.read_text(encoding="utf-8"))
+    # 一张真实存在、但不在 schema.sql 白名单里的表 —— 用来证明授权真的生效
+    conn.execute("CREATE TABLE secret (k TEXT)")
+    conn.execute("INSERT INTO secret VALUES ('hidden-value')")
     conn.executemany(
         "INSERT INTO dwd_article VALUES (?,?,?,?,?,?)",
         [(f"a{i}", "2026-01-01", "u1", "二次元", "图文", "2026-01-01 10:00:00") for i in range(3)],
@@ -79,6 +82,21 @@ class ToolboxTest(unittest.TestCase):
         r = self.call("query_database", sql="SELECT name FROM sqlite_master")
         self.assertFalse(r["ok"])
 
+    def test_existing_but_unlisted_table_rejected(self):
+        # secret 表真实存在：证明拦截来自白名单，而不是"表不存在"
+        for sql in (
+            "SELECT k FROM secret",
+            'SELECT k FROM "secret"',
+            "SELECT (SELECT k FROM secret)",
+            "SELECT * FROM dwd_article, secret",
+            "WITH x AS (SELECT k FROM secret) SELECT * FROM x",
+            "SELECT k FROM main.secret",
+        ):
+            with self.subTest(sql=sql):
+                r = self.call("query_database", sql=sql)
+                self.assertFalse(r["ok"])
+                self.assertIn("dwd_article", r["error"])
+
     def test_cte_over_allowed_table_runs(self):
         r = self.call(
             "query_database",
@@ -105,6 +123,26 @@ class ToolboxTest(unittest.TestCase):
         r = self.call("query_database", sql="SELECT 'limit' AS word FROM dwd_article")
         self.assertTrue(r["ok"], r.get("error"))
         self.assertIn("LIMIT 200", r["sql"].upper())
+
+    def test_trailing_comment_does_not_swallow_limit(self):
+        r = self.call("query_database", sql="SELECT article_id FROM dwd_article -- 说明")
+        self.assertTrue(r["ok"], r.get("error"))
+        # 追加的 LIMIT 不能被行注释吃掉
+        self.assertTrue(r["sql"].rstrip().upper().endswith("LIMIT 200"))
+
+    def test_parse_schema_skips_table_constraints(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            schema = Path(tmp) / "s.sql"
+            schema.write_text(
+                "CREATE TABLE t (\n"
+                "  id INTEGER PRIMARY KEY AUTOINCREMENT,\n"
+                "  name TEXT, -- 名称\n"
+                "  CHECK (id > 0)\n"
+                ");\n",
+                encoding="utf-8",
+            )
+            tables = tools.parse_schema(schema)
+            self.assertEqual([c["name"] for c in tables["t"]], ["id", "name"])
 
     # ---------- 其余工具 ----------
     def test_describe_known_table(self):

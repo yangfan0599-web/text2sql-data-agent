@@ -74,6 +74,20 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
 
 
+class AgentFailureTest(unittest.TestCase):
+    class FailingAgent:
+        def run(self, history, user_text):
+            raise RuntimeError("model timeout")
+
+    def test_failure_returns_structured_error(self):
+        client, store = make_client(self.FailingAgent())
+        r = client.post("/api/chat", json={"session_id": "s1", "message": "有多少篇文章"})
+        self.assertEqual(r.status_code, 502)
+        self.assertIn("model timeout", r.text)
+        # 用户消息要落库，否则页面上的历史与下一轮上下文不一致
+        self.assertEqual(store.get("s1")[0]["content"], "有多少篇文章")
+
+
 class ReplayClientTest(unittest.TestCase):
     def setUp(self):
         self.client = ReplayClient(
@@ -88,8 +102,27 @@ class ReplayClientTest(unittest.TestCase):
     def test_replays_scripted_sequence(self):
         first = self.client.chat([{"role": "user", "content": "最近7天发文量"}], [])
         self.assertEqual(first["tool_calls"][0]["function"]["name"], "query_database")
-        second = self.client.chat([{"role": "user", "content": "最近7天发文量"}], [])
+        second = self.client.chat(
+            [
+                {"role": "user", "content": "最近7天发文量"},
+                {"role": "assistant", "content": "", "tool_calls": first["tool_calls"]},
+                {"role": "tool", "content": "{}"},
+            ],
+            [],
+        )
         self.assertEqual(second["content"], "共 100 篇。")
+
+    def test_two_conversations_do_not_consume_each_other(self):
+        # 回放进度由当前对话的消息推导，不存在全局队列：另一段对话从头开始
+        a = self.client.chat([{"role": "user", "content": "最近7天发文量"}], [])
+        b = self.client.chat([{"role": "user", "content": "最近7天发文量"}], [])
+        self.assertIsNotNone(a["tool_calls"])
+        self.assertIsNotNone(b["tool_calls"])
+        self.assertEqual(a, b)
+
+    def test_matches_with_spaces_and_punctuation(self):
+        r = self.client.chat([{"role": "user", "content": "最近 7 天发文量？"}], [])
+        self.assertIsNotNone(r["tool_calls"], r["content"])
 
     def test_unknown_question_gets_clear_notice(self):
         r = self.client.chat([{"role": "user", "content": "上个月 GMV"}], [])

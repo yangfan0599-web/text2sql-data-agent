@@ -167,7 +167,7 @@ def execute_sql(
         return _fail("sql", msg)
     except sqlite3.DatabaseError as exc:
         msg = str(exc)
-        kind = "blocked" if "not authorized" in msg else "sql"
+        kind = "blocked" if ("not authorized" in msg or "prohibited" in msg) else "sql"
         return _fail(kind, msg)
     except sqlite3.Error as exc:
         return _fail("unknown", str(exc))

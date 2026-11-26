@@ -61,16 +61,17 @@ class AgentLoopTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_tool_call_then_answer(self):
+        sql = "SELECT count(*) FROM dwd_article"
         client = FakeClient(
             [
                 {"content": None, "tool_calls": [tool_call("search_metrics", {"keyword": "发文量"})]},
+                {"content": None, "tool_calls": [tool_call("query_database", {"sql": sql}, "call_2")]},
                 {
                     "content": None,
                     "tool_calls": [
-                        tool_call("query_database", {"sql": "SELECT count(*) FROM dwd_article"}, "call_2")
+                        tool_call("submit_answer", {"answer": "共 5 篇。", "supporting_sql": sql}, "call_3")
                     ],
                 },
-                {"content": "共 5 篇。", "tool_calls": []},
             ]
         )
         loop = agent_mod.AgentLoop(client, self.toolbox)
@@ -80,9 +81,13 @@ class AgentLoopTest(unittest.TestCase):
         self.assertEqual(result["rounds"], 3)
         self.assertEqual(result["rows"], [(5,)])
         self.assertIn("count(*)", result["sql"].lower())
-        self.assertEqual([t["tool"] for t in result["trace"]], ["search_metrics", "query_database"])
+        self.assertEqual(
+            [t["tool"] for t in result["trace"]],
+            ["search_metrics", "query_database", "submit_answer"],
+        )
 
     def test_tool_error_is_fed_back_and_retried(self):
+        fixed = "SELECT count(*) FROM dwd_article"
         client = FakeClient(
             [
                 {
@@ -91,11 +96,12 @@ class AgentLoopTest(unittest.TestCase):
                 },
                 {
                     "content": None,
-                    "tool_calls": [
-                        tool_call("query_database", {"sql": "SELECT count(*) FROM dwd_article"}, "call_2")
-                    ],
+                    "tool_calls": [tool_call("query_database", {"sql": fixed}, "call_2")],
                 },
-                {"content": "5 篇。", "tool_calls": []},
+                {
+                    "content": None,
+                    "tool_calls": [tool_call("submit_answer", {"answer": "5 篇。", "supporting_sql": fixed}, "call_3")],
+                },
             ]
         )
         result = agent_mod.AgentLoop(client, self.toolbox).run([], "有多少篇文章")
@@ -167,6 +173,33 @@ class AgentLoopTest(unittest.TestCase):
         self.assertTrue(result["sql"].startswith(narrow))
         self.assertEqual(result["rows"], [(5,)])
         self.assertEqual(len(result["queries"]), 2)
+
+    def test_submit_answer_without_supporting_sql_binds_nothing(self):
+        client = FakeClient(
+            [
+                {"content": None, "tool_calls": [tool_call("query_database", {"sql": "SELECT count(*) FROM dwd_article"}, "c1")]},
+                {"content": None, "tool_calls": [tool_call("submit_answer", {"answer": "大概 5 篇"}, "c2")]},
+            ]
+        )
+        result = agent_mod.AgentLoop(client, self.toolbox).run([], "有多少篇")
+
+        self.assertEqual(result["answer"], "大概 5 篇")
+        self.assertIsNone(result["sql"])
+        self.assertIsNone(result["rows"])
+
+    def test_plain_text_answer_is_not_bound_to_last_query(self):
+        client = FakeClient(
+            [
+                {"content": None, "tool_calls": [tool_call("query_database", {"sql": "SELECT count(*) FROM dwd_article"}, "c1")]},
+                {"content": "共 5 篇。", "tool_calls": []},
+            ]
+        )
+        result = agent_mod.AgentLoop(client, self.toolbox).run([], "有多少篇")
+
+        self.assertEqual(result["answer"], "共 5 篇。")
+        self.assertIsNone(result["sql"])
+        self.assertIsNone(result["rows"])
+        self.assertEqual(len(result["queries"]), 1)
 
     def test_submit_answer_with_unexecuted_sql_is_not_faked(self):
         client = FakeClient(
