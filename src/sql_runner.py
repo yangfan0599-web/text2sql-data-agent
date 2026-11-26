@@ -82,8 +82,13 @@ def execute_sql(
     db_path: Path,
     max_rows: int = 1000,
     step_budget: int = DEFAULT_STEP_BUDGET,
+    allowed_tables: set[str] | None = None,
 ) -> dict:
     """在只读沙箱中执行一条 SQL。
+
+    allowed_tables 不为 None 时，authorizer 只放行这些表的读操作。
+    表级授权放在 SQLite 编译阶段，引号、子查询、逗号连接、CTE 都绕不过去，
+    比在字符串里正则匹配表名可靠得多。
 
     返回 {"ok", "columns", "rows", "row_count", "truncated", "error", "error_kind"}。
     error_kind 取值：blocked / sql / timeout / db / unknown。
@@ -106,11 +111,18 @@ def execute_sql(
         return _fail("db", str(exc))
 
     try:
-        conn.set_authorizer(
-            lambda action, *_: (
-                sqlite3.SQLITE_OK if action in _ALLOWED_ACTIONS else sqlite3.SQLITE_DENY
-            )
-        )
+        def _authorize(action: int, arg1, arg2, dbname, trigger) -> int:
+            if action not in _ALLOWED_ACTIONS:
+                return sqlite3.SQLITE_DENY
+            if (
+                allowed_tables is not None
+                and action == sqlite3.SQLITE_READ
+                and str(arg1).lower() not in allowed_tables
+            ):
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        conn.set_authorizer(_authorize)
 
         # 资源上限：只限制步数不够 —— 递归复制字符串、randomblob 这类查询
         # 每行就能吃掉大量内存，而步数几乎不增长。

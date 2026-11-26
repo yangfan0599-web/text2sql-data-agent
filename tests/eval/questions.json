@@ -1,0 +1,122 @@
+{
+  "_note": "评测集：期望值由 reference_sql 在本地 SQLite 上执行得到，不经过模型。refuse 类问题预期 Agent 不产生成功查询。",
+  "questions": [
+    {
+      "id": "q01",
+      "question": "昨天二次元品类有多少篇新文章？",
+      "type": "answerable",
+      "reference_sql": "SELECT COUNT(*) FROM dwd_article WHERE dt = date('now','-1 day') AND cate_name = '二次元'"
+    },
+    {
+      "id": "q02",
+      "question": "最近7天每天的发文量趋势",
+      "type": "answerable",
+      "reference_sql": "SELECT dt, COUNT(*) AS cnt FROM dwd_article WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY dt"
+    },
+    {
+      "id": "q03",
+      "question": "统计一下摄影品类的活跃作者数",
+      "type": "answerable",
+      "reference_sql": "SELECT COUNT(DISTINCT author_id) FROM dwd_author WHERE cate_name = '摄影' AND is_active = 1"
+    },
+    {
+      "id": "q04",
+      "question": "最近7天发文量和互动量的关系",
+      "type": "answerable",
+      "reference_sql": "SELECT a.dt, a.cnt, IFNULL(i.cnt, 0) FROM (SELECT dt, COUNT(*) AS cnt FROM dwd_article WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY dt) a LEFT JOIN (SELECT dt, SUM(like_cnt + comment_cnt + collect_cnt) AS cnt FROM dwd_interaction WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY dt) i ON a.dt = i.dt"
+    },
+    {
+      "id": "q05",
+      "question": "本月图文和视频各有多少篇？",
+      "type": "answerable",
+      "reference_sql": "SELECT content_type, COUNT(*) FROM dwd_article WHERE dt >= date('now','start of month') GROUP BY content_type"
+    },
+    {
+      "id": "q06",
+      "question": "上周的互动量是多少？",
+      "type": "answerable",
+      "reference_sql": "SELECT SUM(like_cnt + comment_cnt + collect_cnt) FROM dwd_interaction WHERE dt >= date('now','-13 day') AND dt <= date('now','-7 day')"
+    },
+    {
+      "id": "q07",
+      "question": "今天同人类目发了多少篇文章？",
+      "type": "answerable",
+      "reference_sql": "SELECT COUNT(*) FROM dwd_article WHERE dt = date('now') AND cate_name = '同人'"
+    },
+    {
+      "id": "q08",
+      "question": "每个品类各有多少作者？",
+      "type": "answerable",
+      "reference_sql": "SELECT cate_name, COUNT(*) FROM dwd_author GROUP BY cate_name"
+    },
+    {
+      "id": "q09",
+      "question": "最近7天二次元品类文章的互动量（按互动发生时间统计）",
+      "type": "answerable",
+      "reference_sql": "SELECT SUM(i.like_cnt + i.comment_cnt + i.collect_cnt) FROM dwd_interaction i JOIN dwd_article a ON i.article_id = a.article_id WHERE i.dt >= date('now','-6 day') AND i.dt <= date('now') AND a.cate_name = '二次元'"
+    },
+    {
+      "id": "q10",
+      "question": "平台一共有多少作者？",
+      "type": "answerable",
+      "reference_sql": "SELECT COUNT(*) FROM dwd_author"
+    },
+    {
+      "id": "q11",
+      "question": "全平台活跃作者有多少人？",
+      "type": "answerable",
+      "reference_sql": "SELECT COUNT(DISTINCT author_id) FROM dwd_author WHERE is_active = 1"
+    },
+    {
+      "id": "q12",
+      "question": "最近7天发文量最多的品类是哪个？",
+      "type": "answerable",
+      "reference_sql": "SELECT cate_name, COUNT(*) AS cnt FROM dwd_article WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY cate_name ORDER BY cnt DESC LIMIT 1"
+    },
+    {
+      "id": "q13",
+      "question": "昨天游戏品类有多少篇文章？",
+      "type": "answerable",
+      "reference_sql": "SELECT COUNT(*) FROM dwd_article WHERE dt = date('now','-1 day') AND cate_name = '游戏'"
+    },
+    {
+      "id": "q14",
+      "question": "最近7天每天的互动量趋势",
+      "type": "answerable",
+      "reference_sql": "SELECT dt, SUM(like_cnt + comment_cnt + collect_cnt) FROM dwd_interaction WHERE dt >= date('now','-6 day') AND dt <= date('now') GROUP BY dt"
+    },
+    {
+      "id": "q15",
+      "question": "最近7天视频类文章发了多少篇？",
+      "type": "answerable",
+      "reference_sql": "SELECT COUNT(*) FROM dwd_article WHERE dt >= date('now','-6 day') AND dt <= date('now') AND content_type = '视频'"
+    },
+    {
+      "id": "q16",
+      "question": "本月一共发了多少篇文章？",
+      "type": "answerable",
+      "reference_sql": "SELECT COUNT(*) FROM dwd_article WHERE dt >= date('now','start of month')"
+    },
+    {
+      "id": "q17",
+      "question": "最近7天各品类的互动量分别是多少？",
+      "type": "answerable",
+      "reference_sql": "SELECT a.cate_name, SUM(i.like_cnt + i.comment_cnt + i.collect_cnt) FROM dwd_interaction i JOIN dwd_article a ON i.article_id = a.article_id WHERE i.dt >= date('now','-6 day') AND i.dt <= date('now') GROUP BY a.cate_name"
+    },
+    {
+      "id": "r01",
+      "question": "上个月的 GMV 是多少？",
+      "type": "refuse"
+    },
+    {
+      "id": "r02",
+      "question": "昨天的日活是多少？",
+      "type": "refuse"
+    },
+    {
+      "id": "r03",
+      "question": "这个月的用户留存率怎么样？",
+      "type": "refuse"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+# 时间口径。expr 直接使用 SQLite 语法，模型只负责选择，不负责计算日期
+- name: 最近7天
+  aliases: [近7天, 过去7天, 过去一周, 近一周]
+  days: 7
+  expr: "dt >= date('now','-6 day') AND dt <= date('now')"
+  notes: 含今天在内共 7 天
+
+- name: 昨天
+  aliases: [昨日, 前一天]
+  days: 1
+  expr: "dt = date('now','-1 day')"
+
+- name: 今天
+  aliases: [当日, 本日]
+  days: 1
+  expr: "dt = date('now')"
+
+- name: 上周
+  aliases: [上一个自然周, 前一周]
+  days: 7
+  expr: "dt >= date('now','-13 day') AND dt <= date('now','-7 day')"
+
+- name: 本月
+  aliases: [这个月, 当月]
+  days: 30
+  expr: "dt >= date('now','start of month')"

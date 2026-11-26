@@ -1,0 +1,22 @@
+# 指标口径。表名与字段必须存在于 src/schema.sql
+- name: 发文量
+  aliases: [发文数, 文章数, 新增文章, 发布量]
+  table: dwd_article
+  expr: COUNT(*)
+  grain: 篇
+  notes: 不去重，一个 article_id 算一篇
+
+- name: 活跃作者数
+  aliases: [活跃作者, 活跃人数, 活跃用户数]
+  table: dwd_author
+  expr: COUNT(DISTINCT author_id)
+  filters: [is_active = 1]
+  grain: 人
+  notes: is_active 是 0/1 整数，1 表示活跃
+
+- name: 互动量
+  aliases: [互动数, 互动次数, 点赞评论收藏]
+  table: dwd_interaction
+  expr: SUM(like_cnt + comment_cnt + collect_cnt)
+  grain: 次
+  notes: 注意 dwd_interaction.dt 是互动发生时间，不是发文时间

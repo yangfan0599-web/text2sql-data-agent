@@ -1,0 +1,11 @@
+# 维度口径：把业务叫法映射到物理字段
+- name: 品类
+  aliases: [类目, 分类, 频道]
+  column: dwd_article.cate_name
+  values: [二次元, 摄影, 同人, 游戏]
+  notes: dwd_author 也有 cate_name，表示作者主攻品类，含义不同
+
+- name: 内容类型
+  aliases: [形式, 图文还是视频]
+  column: dwd_article.content_type
+  values: [图文, 视频]

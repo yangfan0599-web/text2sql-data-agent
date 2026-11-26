@@ -1,101 +1,102 @@
 # text2sql-data-agent
 
-> 一个用于探索 **Text2SQL / Data Agent** 的最小原型：自然语言问题 → LLM 生成 SQL → 只读沙箱执行 → 回收结果。
-> Text2SQL 部分由命令行实验 `src/text2sql.py` 承担；`src/main.py` 的 `/ask` 只是最小 LLM 链路（聊天 → JSON），暂未接入查询执行。
-> 当前定位是 **原型与实验**，不是可交付产品。已完成与规划中的能力在下方明确区分。
-
-[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](#快速开始)
-[![Status](https://img.shields.io/badge/status-prototype-orange)](#已实现-vs-规划中)
+> 一个**可运行**的问数 Data Agent：自然语言问题 → 检索指标口径 → 生成只读 SQL → 沙箱执行 → 给出结论并可多轮追问。
+> 数据是程序生成的模拟数仓，不包含任何真实业务数据；没有 API key 也能以回放模式完整体验。
 
 ---
 
-## 这个项目想回答的问题
+## 它能做什么
 
-让大模型把"昨天二次元类目有多少篇新文章"变成一条能跑的 SQL，难点是什么？
+打开页面问「最近 7 天各品类发文量」，Agent 会：
 
-直觉答案是"模型不知道表长什么样"，所以把建表语句（DDL）塞进 Prompt 就行了——这叫 **Schema 注入**。
-但实测下来，Schema 注入只解决了第一层问题。这个仓库用一组对照实验把边界打出来：
-
-> **Schema 注入解决"有什么表"，解决不了"怎么算"。**
-> 时间口径（"最近7天"含不含今天）、指标定义、SQL 方言——这些必须显式定义，不能靠模型推断。
-
-## 已实现 vs 规划中
-
-| 能力 | 状态 | 说明 |
-|---|---|---|
-| 最小 LLM 链路（FastAPI `/ask`） | ✅ 已实现 | 验证请求 → 读配置 → 调模型 → 返回 JSON |
-| Prompt 结构化输出与兜底清洗 | ✅ 已实现 | `temperature=0`、代码块剥离、异常降级 |
-| 四版 Prompt 对照实验（V1~V4） | ✅ 已实现 | 16 次生成，命令可重跑，每次输出存档到 `docs/results/`，见 [`docs/实验记录.md`](docs/实验记录.md) |
-| 生成 SQL 的只读沙箱执行 | ✅ 已实现 | 语句白名单 + 只读连接 + authorizer + 步数/长度上限 |
-| 单元测试 | ✅ 已实现 | 23 个离线用例，不依赖网络与密钥 |
-| 配置化语义层（口径按需检索） | ⬜ 规划中 | 当前口径硬写在 Prompt 里，已验证有膨胀上限 |
-| Function Calling 循环 | ⬜ 规划中 | 让模型自己决定何时调用查询工具 |
-| 多轮追问 / 指代消解 | ⬜ 规划中 | — |
-| 评测集与准确率指标 | ⬜ 规划中 | 目前只有可执行性检查，没有语义正确率 |
-| Web 界面 / 在线演示 | ⬜ 规划中 | 当前只提供 API 与命令行实验 |
-
-## 实验结论（有真实输出支撑）
-
-同一组 4 个问题、同一份表结构，只改 Prompt，共 16 次生成，**只有 6 条 SQL 能执行通过**：
-
-| 版本 | 通过 | 观察到的问题 |
-|---|---|---|
-| **V1** 裸奔 | 0/4 | 编造表名（`articles` / `posts` / `dwd_content`），SQL 里混入中文解释，方言随机 |
-| **V2** 注入 Schema | 1/4 | 表名、字段名对了；但时间函数用 MySQL 的 `DATE_SUB(... INTERVAL ...)`，SQLite 直接报语法错 |
-| **V3** Schema + 约束 | 1/4 | 安全约束生效（有 LIMIT、不写库）；时间方言仍错——约束没有解决"怎么算" |
-| **V4** + 口径规范 | 4/4 | 把方言和口径写成规则后全部跑通，"最近7天"确实是 7 行 |
-
-> 数字直接由结果文件汇总生成，不是手抄。完整表格见 [`docs/results/`](docs/results/)。
-> 模型输出不保证逐字一致（即使 `temperature=0`），不同次运行的具体 SQL 会有差异；本仓库归档每次运行的原始结果。
-
-一个具体对照（问题 2「最近7天每天的发文量趋势」）：
-
-```sql
--- V2：逻辑对，方言错 → 执行失败 near "6": syntax error
-WHERE dt >= DATE_SUB(CURRENT_DATE, INTERVAL 6 DAY)
-
--- V4：同一份表结构，唯一差别是 Prompt 里写死了方言和口径 → 跑通，返回 7 行
-WHERE dt >= date('now', '-6 day') AND dt <= date('now')
+```
+1. search_metrics("最近7天 发文量 品类")   → 取回口径定义（时间范围 / 指标表达式 / 维度字段）
+2. query_database(SELECT cate_name, COUNT(*) ...) → 只读沙箱执行
+3. submit_answer(结论 + 支撑 SQL)          → 页面展示 SQL、结果表、结论
+   追问「那互动量呢」                      → 继承上轮的时间与维度，只换指标
 ```
 
-**三点结论**（也是后续路线的动机）：
+这不是「一次 Prompt 出一段文字」，而是模型在工具之间自己决策、代码在边界上强制执行。
 
-1. **Schema 解决"有什么"，口径解决"怎么算"**——两者是不同层次的问题。
-2. **"执行通过"不等于"业务正确"**。本仓库只能自动判定前者；口径错误（比如算成 8 天）需要人工核对。
-3. **把口径硬写进 Prompt 有天花板**：V4 的 Prompt 比 V3 长约 27%（相对 V2 约 47%），已经明显开始膨胀；
-   真实数仓有几百个指标、几十种时间口径，不可能全塞进去 → 需要配置化语义层 + 按需检索。
+## 架构
 
-完整原始输出（每条 SQL + 错误信息）：[`docs/results/`](docs/results)。
+```
+浏览器（web/index.html，原生 JS）
+   │ POST /api/chat
+   ▼
+FastAPI (src/app.py) ── SessionStore（多轮上下文，30 分钟过期）
+   │
+   ▼
+AgentLoop (src/agent.py)  ← 最多 8 轮工具调用
+   ├─ search_metrics   → 语义层 YAML 检索（只给相关的 2~3 条口径）
+   ├─ describe_table   → schema.sql 解析出的表结构
+   ├─ query_database   → 白名单 + 单语句 + 强制 LIMIT + 只读沙箱
+   └─ submit_answer    → 声明结论与支撑 SQL，绑定真实查询结果
+```
+
+### 为什么用「提交答案」而不是直接结束
+
+模型通常会执行多条查询（探索 → 汇总）。如果只取最后一条，会得出错误结论；
+`submit_answer` 要求模型显式声明**哪条 SQL 支撑这个结论**，
+且该 SQL 必须真的执行过——声明了没执行过的 SQL，不会返回任何数据。
+
+## 已经实现 vs 规划中
+
+| 能力 | 状态 |
+|---|---|
+| 工具调用循环（3 个工具 + 提交答案契约） | ✅ |
+| 配置化语义层（指标 / 时间口径 / 维度）+ 按问题检索 | ✅ |
+| 多轮会话（继承时间与维度） | ✅ |
+| 只读执行沙箱（白名单 / 只读连接 / authorizer / LIMIT / 步数与长度上限） | ✅ |
+| 20 条评测集 + 四项指标 + 结果归档 | ✅ |
+| 无密钥回放模式 | ✅ |
+| 单页聊天界面（SQL + 结果表 + 结论） | ✅ |
+| 意图路由（问数之外的元数据问答 / 拒答分类） | ⬜ 规划中 |
+| SQL 生成后的静态自检与自动重试策略 | ⬜ 规划中 |
+| 图表输出、Docker、公网部署 | ⬜ 规划中 |
+
+## 评测结果
+
+20 条问题（17 条可回答 + 3 条超范围），期望值由**人工编写的标准 SQL**计算，不经模型：
+
+| 指标 | 数值 |
+|---|---|
+| 工具调用率 | 95% |
+| 执行成功率 | 95% |
+| 结果一致率（可回答问题） | 94%（16/17） |
+| 拒答正确率（超范围问题） | 100%（3/3） |
+
+完整明细与未通过项：[`docs/eval/`](docs/eval/)。
+
+**唯一未通过项也值得说清楚**：问题「最近 7 天二次元文章的互动量」，
+Agent 的回答总数 **154,576 是正确的**，但它提交的支撑查询是**分日明细**（7 行），
+评测按「期望值需落在某一行」判定为不一致。
+这暴露的是评测口径的边界，不是数值错误——多行聚合结论的自动比对还没做好。
 
 ## 快速开始
 
-需要 Python 3.11+（本项目在 3.14 上验证）。
+需要 Python 3.11+（在 3.14 上验证）。
 
 ```powershell
 git clone <this-repo>
 cd text2sql-data-agent
 
 py -m venv venv
-venv\Scripts\activate          # macOS/Linux: source venv/bin/activate
+venv\Scripts\activate            # macOS/Linux: source venv/bin/activate
 pip install -r requirements.txt
 
-# 配置模型（OpenAI 兼容接口，示例用 DeepSeek）
-copy .env.example .env         # macOS/Linux: cp .env.example .env
-# 编辑 .env，填入你自己的 API_KEY / BASE_URL / MODEL
+py src\init_db.py                # 生成模拟数仓（SQLite 单文件）
 
-# 1) 生成模拟数仓数据（SQLite 单文件，可随时重建）
-py src\init_db.py
+# 想用真实模型：复制配置并填 key；不填则自动进入回放模式
+copy .env.example .env
 
-# 2) 跑四版 Prompt 对比实验，结果写入 docs/results/
-py src\text2sql.py
-
-# 3) 只生成 SQL、不执行
-py src\text2sql.py --no-run
-
-# 4) 起最小 API
-uvicorn main:app --app-dir src --reload
-# 打开 http://127.0.0.1:8000/docs 调试 /ask
+uvicorn server:app --app-dir src --reload
+# 打开 http://127.0.0.1:8000
 ```
+
+**回放模式**：没有 `API_KEY` 时，页面顶部标注「回放模式」，
+预置问题会走完整的工具调用与真实查询（只是结论文本来自录制）。
+配置 key 后自动切换为实时模型，任意问题都可回答。
 
 跑测试（完全离线，不需要密钥）：
 
@@ -103,52 +104,85 @@ uvicorn main:app --app-dir src --reload
 py -m unittest discover -s tests -v
 ```
 
+跑评测（需要真实模型）：
+
+```powershell
+py scripts\evaluate.py --delay 1
+```
+
+## 语义层：口径不是写在 Prompt 里
+
+```yaml
+# config/metrics.yaml
+- name: 活跃作者数
+  aliases: [活跃作者, 活跃人数]
+  table: dwd_author
+  expr: COUNT(DISTINCT author_id)
+  filters: [is_active = 1]
+```
+
+```yaml
+# config/time_ranges.yaml
+- name: 最近7天
+  aliases: [近7天, 过去一周]
+  expr: "dt >= date('now','-6 day') AND dt <= date('now')"
+```
+
+提问时按名称/别名检索，只把命中的 2~3 条注入上下文——这是四版 Prompt 实验
+（见 [`docs/实验记录.md`](docs/实验记录.md)）得出的结论：口径全塞进 Prompt 会膨胀到出错。
+
+## 安全边界在代码里
+
+| 闸门 | 实现 |
+|---|---|
+| 只能查允许的表 | SQLite authorizer 在**编译期**校验表名，引号/子查询/逗号连接/CTE 都绕不过 |
+| 只能读 | 只读连接 + authorizer 拒绝写入、PRAGMA、ATTACH、load_extension |
+| 结果有上限 | 没有 LIMIT 自动补 `LIMIT 200`；已有 LIMIT 不重复添加 |
+| 防死循环 | 默认 500 万步执行预算 |
+| 防内存失控 | 单行 10MB 上限 |
+| 结论可追溯 | `submit_answer` 必须绑定实际执行过的 SQL，否则不给结果 |
+
+这些行为都有测试（`tests/test_tools.py`），不依赖模型自觉遵守提示词。
+
 ## 目录结构
 
 ```
-.
-├── src/
-│   ├── main.py        # FastAPI /ask：最小 LLM 链路
-│   ├── prompts.py     # Prompt 五种调用模式实验（问答/摘要/分类/结构化/温度）
-│   ├── text2sql.py    # 四版 Prompt 对比实验主程序
-│   ├── sql_runner.py  # SQL 清洗 + 只读沙箱执行
-│   ├── init_db.py     # 生成模拟数据
-│   └── schema.sql     # 建表语句，同时作为塞进 Prompt 的"数据字典"
-├── tests/             # 离线单元测试
-└── docs/
-    ├── 实验记录.md      # D2/D3 的结论与失败案例整理
-    ├── 路线图.md        # 规划中的能力与设计思路
-    └── results/        # 每次实验的原始输出（md + json）
+src/
+  server.py       # 服务入口：有 key 用真实模型，没有则回放
+  app.py          # FastAPI：/api/chat、/api/health、/api/reset
+  agent.py        # 工具调用循环 + submit_answer 契约
+  tools.py        # search_metrics / describe_table / query_database
+  semantic.py     # YAML 加载与口径检索
+  llm.py          # OpenAI 兼容客户端
+  replay.py       # 回放客户端
+  session.py      # 多轮会话
+  sql_runner.py   # 只读执行沙箱
+  init_db.py      # 生成模拟数据
+  schema.sql      # 建表语句 + 数据字典
+  main.py         # 最小 LLM 链路（早期验证用，保留）
+  prompts.py      # Prompt 调用模式实验
+  text2sql.py     # 四版 Prompt 对照实验
+config/           # 指标、时间口径、维度
+web/index.html    # 单页界面
+fixtures/         # 回放脚本
+tests/            # 单元测试 + 评测集
+scripts/evaluate.py
+docs/             # 实验记录、路线图、评测与实验归档
 ```
-
-## 数据说明
-
-`schema.sql` 是**参照内容社区业务场景构造的模拟数仓**（`dwd_article` / `dwd_author` / `dwd_interaction` / `dim_cate`），字段命名遵循常见数仓习惯（`dwd_`/`dim_` 前缀 + `dt` 分区），并刻意埋了几个真实场景常见的坑：
-
-| 表 | 埋的坑 |
-|---|---|
-| `dwd_article` | 类目字段叫 `cate_name`，模型容易写成 `category` |
-| `dwd_author` | `is_active` 是 0/1 整数，模型容易写成 `'Y'/'N'` |
-| `dwd_interaction` | `dt` 是互动发生时间，与 `dwd_article.dt`（发布时间）**同名不同义** |
-| `dim_cate` | 只有这张用 `dim_` 前缀，命名不一致（当前 4 个实验问题没有用到它） |
-
-数据全部由程序随机生成（固定随机种子，可复现分布形状；`dt` 取自运行当天，因此不同日期生成的具体日期不同），不包含任何真实业务数据。
-
-## 设计取舍
-
-- **`temperature=0`**：生成 SQL 要稳定可复现，不能有随机性（注：服务端仍不保证跨请求完全一致）。
-- **不信任模型输出**：代码块、前置解释语、多余分号都在 `clean_sql` 里清洗；解析失败不抛给用户，而是记录为失败项。
-- **执行必须是只读的**，三层防御：语句白名单（只允许 `SELECT`/`WITH`）→ SQLite `mode=ro` → authorizer 回调拒绝除读以外的一切操作。
-  另有步数预算（默认 500 万步）防死循环，以及单行 10MB 长度上限防内存失控。
-- **资源路径基于 `__file__`**：`schema.sql` / 数据库不依赖当前工作目录，任何目录下都能跑。
 
 ## 已知局限
 
-- 只做了 4 个问题、16 次生成，样本量不足以支撑准确率结论。
-- 只判断"能否执行"，**不判断业务口径是否正确**；SQLite 里的模拟数据也只覆盖 30 天。
-- V1 的失败在本次归档里全部来自方言/语法错误（MySQL 的 `DATE_SUB ... INTERVAL`），
-  不是解释文字导致的；但 V1 的输出确实会残留解释文字，属于另一类"输出不可信"的问题。
-- `clean_sql` 只清洗前置解释语，模型把说明写在 SQL **后面**时会残留（V1 的输出里能看到）。
-- 没有 Web UI，本地演示需要跑命令或看 `docs/results/` 的存档。
+- 只支持这一套模拟数仓（4 张表、30 天数据），换真实库需要重写配置与元数据。
+- 语义层用别名匹配，说法差异特别大时召回弱；没有做向量检索。
+- 会话存内存，重启即丢；多进程部署需要换存储。
+- 评测的结果比对基于「期望值落在某一行」，多行聚合类结论会误判（见上文 q09）。
+- 模型输出不保证逐字一致（`temperature=0` 也一样），评测数字是**某一次运行**的结果，
+  命令可重跑、原始记录已归档。
+- 没有登录与限流，不适合直接公网暴露。
 
-这些局限本身就是下一步要解决的问题，见 [`docs/路线图.md`](docs/路线图.md)。
+## 设计依据：四版 Prompt 实验
+
+项目第一阶段的实验仍在仓库里（`src/text2sql.py`、`docs/实验记录.md`）：
+同一份表结构、四个 Prompt 版本、16 次生成，只有 6 条能执行。
+结论是 **Schema 注入解决「有什么表」，解决不了「怎么算」**，
+所以有了现在的语义层与按需检索。
