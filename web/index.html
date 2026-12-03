@@ -55,6 +55,7 @@
   pre {
     margin: 0; padding: 12px 14px; overflow-x: auto; background: #12151b;
     font: 13px/1.55 ui-monospace, Consolas, "Cascadia Mono", monospace; color: #cfe3ff;
+    white-space: pre-wrap; word-break: break-word;
   }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { padding: 7px 12px; border-bottom: 1px solid var(--border); text-align: left; }
@@ -298,6 +299,16 @@ resetBtn.addEventListener('click', async () => {
   });
   messagesEl.querySelectorAll('.msg.user, .msg:not(:first-child)').forEach(n => n.remove());
 });
+
+// 便于分享与截图：打开 /?demo=1 会自动执行第一个预置问题。
+const demo = new URLSearchParams(location.search).get('demo');
+if (demo) {
+  const question = demo === '1'
+    ? document.querySelector('.chip').textContent
+    : demo;
+  inputEl.value = question;
+  send();
+}
 </script>
 </body>
 </html>

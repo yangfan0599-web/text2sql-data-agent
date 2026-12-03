@@ -1,5 +1,7 @@
 # text2sql-data-agent
 
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 > 一个**可运行**的问数 Data Agent：自然语言问题 → 检索指标口径 → 生成只读 SQL → 沙箱执行 → 给出结论并可多轮追问。
 > 数据是程序生成的模拟数仓，不包含任何真实业务数据；没有 API key 也能以回放模式完整体验。
 
@@ -17,6 +19,12 @@
 ```
 
 这不是「一次 Prompt 出一段文字」，而是模型在工具之间自己决策、代码在边界上强制执行。
+
+## 演示
+
+![Text2SQL DataAgent 演示](assets/demo.png)
+
+打开 `/?demo=1` 会自动执行第一个预置问题；没有 API key 也能看到完整的工具调用与真实查询结果。
 
 ## 架构
 
@@ -188,3 +196,7 @@ docs/             # 实验记录、路线图、评测与实验归档
 同一份表结构、四个 Prompt 版本、16 次生成，只有 6 条能执行。
 结论是 **Schema 注入解决「有什么表」，解决不了「怎么算」**，
 所以有了现在的语义层与按需检索。
+
+## License
+
+MIT
